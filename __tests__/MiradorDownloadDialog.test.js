@@ -1,3 +1,4 @@
+import { getCanvas } from 'mirador';
 import miradorDownloadDialog from '../src/MiradorDownloadDialog';
 import { fireEvent, render, screen } from './test-utils';
 
@@ -10,7 +11,7 @@ function createWrapper(props) {
       classes={{}}
       closeDialog={() => {}}
       containerId="container-123"
-      infoResponse={() => ({})}
+      imageServices={() => []}
       manifest={{ getRenderings: () => undefined, getSequences: () => [] }}
       open
       t={(k) => k}
@@ -169,9 +170,60 @@ describe('mapStateToProps', () => {
   const props = { windowId: 'window-abc123' };
   const mapStateToProps = miradorDownloadDialog.mapStateToProps(state, props);
 
-  describe('infoResponse', () => {
+  it('offers each distinct image service from choices and annotations once per canvas', () => {
+    const canvasId = 'http://example.com/abc123/canvas/0';
+    const service = (id) => ({
+      '@id': id,
+      profile: 'http://iiif.io/api/image/2/level1.json',
+    });
+    const response = (id) => ({
+      json: { ...service(id), '@context': 'http://iiif.io/api/image/2/context.json', width: 800, height: 600 },
+    });
+    const first = 'https://example.com/first';
+    const second = 'https://example.com/second';
+    const third = 'https://example.com/third';
+    const pending = 'https://example.com/pending';
+    const multi = structuredClone(state);
+    const canvas = multi.manifests[state.windows[props.windowId].manifestId].json.sequences[0].canvases[0];
+    canvas.images = [
+      {
+        resource: {
+          '@type': 'oa:Choice',
+          default: { service: service(first) },
+          item: [{ label: 'Infrared', service: service(second) }],
+        },
+      },
+      { resource: { service: service(third) } },
+      { resource: { service: service(first) } },
+      { resource: { service: service(pending) } },
+    ];
+    multi.infoResponses = {
+      [first]: response(first),
+      [second]: { json: { ...response(second).json, sizes: [{ width: 400, height: 300 }] } },
+      [third]: response(third),
+      [pending]: { ...response(pending), isFetching: true },
+    };
+    createWrapper({
+      ...miradorDownloadDialog.mapStateToProps(multi, props),
+      canvases: [getCanvas(multi, { ...props, canvasId })],
+      canvasLabel: () => 'Page one',
+      open: true,
+      viewType: 'book',
+    });
+
+    expect(screen.getByRole('heading', { name: 'Page one' })).toBeInTheDocument();
+    expect(screen.getByText('Infrared')).toBeInTheDocument();
+    expect(screen.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual([
+      `${first}/full/full/0/default.jpg?download=true`,
+      `${second}/full/400,/0/default.jpg?download=true`,
+      `${third}/full/full/0/default.jpg?download=true`,
+    ]);
+  });
+
+  describe('imageServices', () => {
     it('fetches the correct info response for the given canvas ID', () => {
-      expect(mapStateToProps.infoResponse('http://example.com/abc123/canvas/0').json.sizes.length).toBe(6);
+      const canvas = getCanvas(state, { ...props, canvasId: 'http://example.com/abc123/canvas/0' });
+      expect(mapStateToProps.imageServices(canvas)[0].infoResponse.json.sizes).toHaveLength(6);
     });
   });
 });

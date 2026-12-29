@@ -1,14 +1,14 @@
 import { OSDReferences } from 'mirador';
-import CanvasDownloadLinks from '../src/CanvasDownloadLinks';
+import CanvasDownloadLinks, { ImageServiceLinks } from '../src/CanvasDownloadLinks';
 import { render, screen } from './test-utils';
 
 /**
  * Helper function to render the CanvasDownloadLinks component with custom props.
  */
-function createWrapper(props) {
+function createWrapper({ infoResponse, ...props }) {
   return render(
     <CanvasDownloadLinks
-      canvasId="abc123"
+      imageServices={[{ id: 'abc123', label: 'Image', infoResponse }]}
       canvasLabel="My Canvas Label"
       classes={{}}
       restrictDownloadOnSizeDefinition={false}
@@ -51,7 +51,7 @@ describe('CanvasDownloadLinks', () => {
   let currentBoundsSpy;
 
   beforeEach(() => {
-    currentBoundsSpy = vi.spyOn(CanvasDownloadLinks.prototype, 'currentBounds');
+    currentBoundsSpy = vi.spyOn(ImageServiceLinks.prototype, 'currentBounds');
   });
 
   afterEach(() => {
@@ -64,6 +64,23 @@ describe('CanvasDownloadLinks', () => {
     const headingElement = screen.getByText('My Canvas Label');
     expect(headingElement).toBeInTheDocument();
     expect(headingElement.tagName).toBe('H3');
+  });
+
+  it('lists canvas renderings and static images only once alongside multiple image services', () => {
+    const image = { id: 'https://example.com/still.jpg', getProperty: (key) => key === 'type' && 'Image' };
+    const alternate = { json: { ...infoResponse.json, '@id': 'https://example.com/alternate' } };
+    createWrapper({
+      canvas: { ...canvas, imageResources: [image] },
+      nonTiledResources: [image],
+      imageServices: [
+        { id: 'first', label: 'Visible', infoResponse },
+        { id: 'second', label: 'Infrared', infoResponse: alternate },
+      ],
+      viewType: 'book',
+    });
+
+    expect(screen.getByRole('link', { name: 'Link to the PDF' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /still.jpg/ })).toHaveAttribute('href', `${image.id}?download=true`);
   });
 
   describe('Canvas Renderings', () => {
