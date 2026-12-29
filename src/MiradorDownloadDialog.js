@@ -4,6 +4,7 @@ import {
   getCanvasLabel,
   getContainerId,
   getManifestoInstance,
+  getMiradorCanvasWrapper,
   getVisibleCanvases,
   getVisibleCanvasNonTiledResources,
   getWindowViewType,
@@ -28,7 +29,19 @@ const mapStateToProps = (state, { windowId }) => ({
   canvases: getVisibleCanvases(state, { windowId }),
   canvasLabel: (canvasId) => getCanvasLabel(state, { canvasId, windowId }),
   containerId: getContainerId(state),
-  infoResponse: (canvasId) => selectInfoResponse(state, { windowId, canvasId }) || {},
+  imageServices: (canvas) => {
+    const wrapped = getMiradorCanvasWrapper(state)(canvas);
+    const images = wrapped.iiifImageResources;
+    const services = new Map();
+    wrapped.imageServiceIds.forEach((infoId, index) => {
+      if (services.has(infoId)) return;
+      const infoResponse = selectInfoResponse(state, { windowId, canvasId: canvas.id, infoId });
+      if (infoResponse?.json) {
+        services.set(infoId, { id: infoId, label: images[index].getLabel()?.getValue() || infoId, infoResponse });
+      }
+    });
+    return [...services.values()];
+  },
   nonTiledResources: getVisibleCanvasNonTiledResources(state, { windowId }),
   manifest: getManifestoInstance(state, { windowId }),
   restrictDownloadOnSizeDefinition:
@@ -45,7 +58,7 @@ export function MiradorDownloadDialog({
   canvasLabel,
   closeDialog,
   containerId,
-  infoResponse,
+  imageServices,
   manifest = undefined,
   nonTiledResources,
   open = false,
@@ -85,7 +98,7 @@ export function MiradorDownloadDialog({
           <CanvasDownloadLinks
             canvas={canvas}
             canvasLabel={canvasLabel(canvas.id)}
-            infoResponse={infoResponse(canvas.id)}
+            imageServices={imageServices(canvas)}
             nonTiledResources={nonTiledResources}
             restrictDownloadOnSizeDefinition={restrictDownloadOnSizeDefinition}
             key={canvas.id}
@@ -110,7 +123,7 @@ MiradorDownloadDialog.propTypes = {
   canvases: PropTypes.arrayOf(PropTypes.shape({ id: PropTypes.string, index: PropTypes.number })),
   closeDialog: PropTypes.func.isRequired,
   containerId: PropTypes.string.isRequired,
-  infoResponse: PropTypes.func.isRequired,
+  imageServices: PropTypes.func.isRequired,
   manifest: PropTypes.shape({
     getSequences: PropTypes.func,
     getRenderings: PropTypes.func,

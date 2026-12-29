@@ -9,9 +9,9 @@ import RenderingDownloadLink from './RenderingDownloadLink';
 import { calculateHeightForWidth, createCanonicalImageUrl } from './iiifImageFunctions';
 
 /**
- * CanvasDownloadLinks ~
+ * Image sizes and zoom links depend on the capabilities of each service.
  */
-export default class CanvasDownloadLinks extends Component {
+export class ImageServiceLinks extends Component {
   zoomedImageLabel() {
     const { t } = this.props;
     const bounds = this.currentBounds();
@@ -33,17 +33,6 @@ export default class CanvasDownloadLinks extends Component {
     const height = Math.floor((1000 * imageInfo.height) / imageInfo.width);
 
     return t('mirador-dl-plugin.whole_image', { width: 1000, height });
-  }
-
-  nonTiledLabel(image) {
-    const { t } = this.props;
-    const width = image.getProperty('width');
-    const height = image.getProperty('height');
-    const label = image.getProperty('label');
-    if (width && height) {
-      return t('mirador-dl-plugin.whole_image', { width, height });
-    }
-    return t('mirador-dl-plugin.whole_image_labeled', { label: label || image.id });
   }
 
   /**
@@ -71,20 +60,6 @@ export default class CanvasDownloadLinks extends Component {
     const { infoResponse } = this.props;
     const imageInfo = infoResponse && infoResponse.json;
     return imageInfo && this.downloadUrl('full', imageInfo.width, imageInfo.height);
-  }
-
-  nonTiledImagesForCanvas() {
-    const { canvas, nonTiledResources } = this.props;
-    if (!nonTiledResources || nonTiledResources.length === 0) {
-      return [];
-    }
-    return nonTiledResources.filter(
-      (res) =>
-        (res.getProperty('type') === 'Image' ||
-          res.getProperty('type') === 'dctypes:Image' ||
-          res.getProperty('format')?.startsWith('image/')) &&
-        canvas.imageResources.find((r) => r.id === res.id),
-    );
   }
 
   thousandPixelWideImage() {
@@ -193,6 +168,72 @@ export default class CanvasDownloadLinks extends Component {
       ));
   }
 
+  render() {
+    const { label } = this.props;
+    return (
+      <>
+        {label && (
+          <Typography component="li" variant="subtitle2" sx={{ overflowWrap: 'anywhere' }}>
+            {label}
+          </Typography>
+        )}
+        {this.displayCurrentZoomLink() && (
+          <ListItem disableGutters divider>
+            <Link href={this.zoomedImageUrl()} download rel="noopener noreferrer" target="_blank" variant="body1">
+              {this.zoomedImageLabel()}
+            </Link>
+          </ListItem>
+        )}
+        {this.definedSizes().length === 0 && [this.fullImageLink(), this.thousandPixelWideLink()]}
+        {this.definedSizes().length > 0 && this.linksForDefinedSizes()}
+      </>
+    );
+  }
+}
+
+const infoResponseType = PropTypes.shape({
+  json: PropTypes.shape({
+    height: PropTypes.number,
+    sizes: PropTypes.arrayOf(PropTypes.shape({ height: PropTypes.number, width: PropTypes.number })),
+    width: PropTypes.number,
+  }),
+});
+
+ImageServiceLinks.propTypes = {
+  label: PropTypes.string.isRequired,
+  infoResponse: infoResponseType.isRequired,
+  restrictDownloadOnSizeDefinition: PropTypes.bool.isRequired,
+  t: PropTypes.func.isRequired,
+  viewType: PropTypes.string.isRequired,
+  windowId: PropTypes.string.isRequired,
+};
+
+export default class CanvasDownloadLinks extends Component {
+  nonTiledLabel(image) {
+    const { t } = this.props;
+    const width = image.getProperty('width');
+    const height = image.getProperty('height');
+    const label = image.getProperty('label');
+    if (width && height) {
+      return t('mirador-dl-plugin.whole_image', { width, height });
+    }
+    return t('mirador-dl-plugin.whole_image_labeled', { label: label || image.id });
+  }
+
+  nonTiledImagesForCanvas() {
+    const { canvas, nonTiledResources } = this.props;
+    if (!nonTiledResources || nonTiledResources.length === 0) {
+      return [];
+    }
+    return nonTiledResources.filter(
+      (res) =>
+        (res.getProperty('type') === 'Image' ||
+          res.getProperty('type') === 'dctypes:Image' ||
+          res.getProperty('format')?.startsWith('image/')) &&
+        canvas.imageResources.find((r) => r.id === res.id),
+    );
+  }
+
   nonTiledImageLinks() {
     return this.nonTiledImagesForCanvas().map((image) => (
       <ListItem disableGutters divider key={image.id}>
@@ -207,7 +248,7 @@ export default class CanvasDownloadLinks extends Component {
    * Returns the rendered component
    */
   render() {
-    const { canvas, canvasLabel } = this.props;
+    const { canvas, canvasLabel, imageServices, restrictDownloadOnSizeDefinition, t, viewType, windowId } = this.props;
 
     return (
       <>
@@ -215,15 +256,17 @@ export default class CanvasDownloadLinks extends Component {
           {canvasLabel}
         </Typography>
         <List>
-          {this.displayCurrentZoomLink() && (
-            <ListItem disableGutters divider>
-              <Link href={this.zoomedImageUrl()} download rel="noopener noreferrer" target="_blank" variant="body1">
-                {this.zoomedImageLabel()}
-              </Link>
-            </ListItem>
-          )}
-          {this.definedSizes().length === 0 && [this.fullImageLink(), this.thousandPixelWideLink()]}
-          {this.definedSizes().length > 0 && this.linksForDefinedSizes()}
+          {imageServices.map(({ id, label, infoResponse }) => (
+            <ImageServiceLinks
+              key={id}
+              label={imageServices.length > 1 ? label : ''}
+              infoResponse={infoResponse}
+              restrictDownloadOnSizeDefinition={restrictDownloadOnSizeDefinition}
+              t={t}
+              viewType={viewType}
+              windowId={windowId}
+            />
+          ))}
           {this.nonTiledImageLinks()}
           {canvas.getRenderings().map((rendering) => (
             <RenderingDownloadLink rendering={rendering} key={rendering.id} />
@@ -241,13 +284,13 @@ CanvasDownloadLinks.propTypes = {
     imageResources: PropTypes.arrayOf(PropTypes.shape({ id: PropTypes.string })),
   }).isRequired,
   canvasLabel: PropTypes.string.isRequired, // canvasLabel is passed because we need access to redux
-  infoResponse: PropTypes.shape({
-    json: PropTypes.shape({
-      height: PropTypes.number,
-      sizes: PropTypes.arrayOf(PropTypes.shape({ height: PropTypes.number, width: PropTypes.number })),
-      width: PropTypes.number,
+  imageServices: PropTypes.arrayOf(
+    PropTypes.shape({
+      id: PropTypes.string.isRequired,
+      label: PropTypes.string.isRequired,
+      infoResponse: infoResponseType.isRequired,
     }),
-  }).isRequired,
+  ).isRequired,
   nonTiledResources: PropTypes.arrayOf(PropTypes.shape({ id: PropTypes.string, format: PropTypes.string })).isRequired,
   restrictDownloadOnSizeDefinition: PropTypes.bool.isRequired,
   t: PropTypes.func.isRequired,
