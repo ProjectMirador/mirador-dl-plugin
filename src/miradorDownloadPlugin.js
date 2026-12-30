@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import PropTypes from 'prop-types';
-import { useTranslation } from 'mirador';
+import { getManifestoInstance, getMiradorCanvasWrapper, getVisibleCanvases, useTranslation } from 'mirador';
 import MenuItem from '@mui/material/MenuItem';
 import ListItemIcon from '@mui/material/ListItemIcon';
 import ListItemText from '@mui/material/ListItemText';
@@ -28,11 +28,34 @@ const downloadDialogReducer = (state = {}, action) => {
   return state;
 };
 
+const mapStateToProps = (state, { windowId }) => {
+  const manifest = getManifestoInstance(state, { windowId });
+  const getMiradorCanvas = getMiradorCanvasWrapper(state);
+  const hasDownload =
+    manifest?.getRenderings()?.length ||
+    manifest?.getSequences()?.[0]?.getRenderings()?.length ||
+    getVisibleCanvases(state, { windowId }).some((canvas) => {
+      if (canvas.getRenderings()?.length) return true;
+      const wrapper = getMiradorCanvas(canvas);
+      return (
+        wrapper.iiifImageResources.length > 0 ||
+        wrapper.imageResources.some(
+          (resource) =>
+            resource.getProperty('type') === 'Image' ||
+            resource.getProperty('type') === 'dctypes:Image' ||
+            resource.getProperty('format')?.startsWith('image/'),
+        )
+      );
+    });
+
+  return { disabled: !hasDownload };
+};
+
 const mapDispatchToProps = (dispatch, { windowId }) => ({
   openDownloadDialog: () => dispatch({ type: 'OPEN_WINDOW_DIALOG', windowId, dialogType: 'download' }),
 });
 
-function MiradorDownload({ handleClose = () => {}, openDownloadDialog = () => {} }) {
+function MiradorDownload({ disabled = false, handleClose = () => {}, openDownloadDialog = () => {} }) {
   const openDialogAndCloseMenu = useCallback(() => {
     openDownloadDialog();
     handleClose();
@@ -41,7 +64,7 @@ function MiradorDownload({ handleClose = () => {}, openDownloadDialog = () => {}
   const { t } = useTranslation();
 
   return (
-    <MenuItem onClick={openDialogAndCloseMenu}>
+    <MenuItem disabled={disabled} onClick={openDialogAndCloseMenu}>
       <ListItemIcon>
         <VerticalAlignBottomIcon />
       </ListItemIcon>
@@ -51,6 +74,7 @@ function MiradorDownload({ handleClose = () => {}, openDownloadDialog = () => {}
 }
 
 MiradorDownload.propTypes = {
+  disabled: PropTypes.bool,
   handleClose: PropTypes.func,
   openDownloadDialog: PropTypes.func,
 };
@@ -63,6 +87,7 @@ export default {
   config: {
     translations,
   },
+  mapStateToProps,
   mapDispatchToProps,
   reducers: {
     windowDialogs: downloadDialogReducer,
